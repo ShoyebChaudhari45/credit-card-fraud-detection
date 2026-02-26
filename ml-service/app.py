@@ -5,7 +5,6 @@ from flask import Flask, request, jsonify
 from flask_cors import CORS
 import json
 import os
-import google.generativeai as genai
 
 app = Flask(__name__)
 CORS(app)
@@ -21,22 +20,6 @@ try:
 except Exception as e:
     print("❌ Could not load model:", e)
     model, scaler, feature_names = None, None, None
-
-# --- Configure Gemini AI ---
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-gemini_model = None
-
-if GEMINI_API_KEY:
-    try:
-        genai.configure(api_key=GEMINI_API_KEY)
-        gemini_model = genai.GenerativeModel("gemini-2.0-flash")
-        print("✅ Gemini AI configured successfully!")
-    except Exception as e:
-        print(f"⚠️ Gemini AI setup failed: {e}")
-        gemini_model = None
-else:
-    print("⚠️ GEMINI_API_KEY not set — set it to enable AI-powered explanations")
-    print("   Run: set GEMINI_API_KEY=your-api-key (Windows)")
 
 
 # ─── Helper: Get Feature Contributions ───
@@ -69,15 +52,14 @@ def get_feature_contributions(features_dict):
     return contributions[:8]
 
 
-# ─── Helper: Generate Explanation with Gemini AI ───
-def generate_explanation(features_dict, probability, temporal_info=None):
+# ─── Helper: Build Explanation Data (for Gemini to use on frontend) ───
+def build_explanation_data(features_dict, probability, temporal_info=None):
     """
-    Generate an intelligent fraud explanation using Google Gemini AI.
-    Falls back to a basic analysis if Gemini is not configured.
+    Build model-based explanation data. The actual Gemini AI call
+    happens on the frontend (browser) since the server can't reach Google APIs.
     """
     top_factors = get_feature_contributions(features_dict)
 
-    # Determine confidence level
     if probability > 0.9:
         confidence = "VERY HIGH"
     elif probability > 0.7:
@@ -89,113 +71,21 @@ def generate_explanation(features_dict, probability, temporal_info=None):
     else:
         confidence = "VERY LOW"
 
-    # ── Try Gemini AI for intelligent explanation ──
-    if gemini_model:
-        try:
-            prompt = f"""You are an expert fraud analyst AI for a credit card fraud detection system. 
-Analyze the following transaction and provide an intelligent, detailed explanation.
-
-## Transaction Data:
-- **Fraud Probability:** {probability * 100:.2f}%
-- **Confidence Level:** {confidence}
-- **Transaction Amount:** ${features_dict.get('Amount', 0):.2f}
-- **Transaction Time:** {features_dict.get('Time', 0)} seconds from dataset start
-
-## Top Contributing Features (from ML model analysis):
-{json.dumps(top_factors, indent=2)}
-
-## Temporal Risk Info:
-{json.dumps(temporal_info, indent=2) if temporal_info else 'Not available'}
-
-## Instructions:
-Provide your analysis in the following JSON format ONLY (no markdown, no code blocks, just raw JSON):
-{{
-    "summary": "A 2-3 sentence summary explaining why this transaction was classified this way. Be specific about the risk signals. Write in professional fraud analyst tone.",
-    "detailed_analysis": "A detailed paragraph (4-6 sentences) explaining the fraud patterns detected, what makes this transaction suspicious or legitimate, and what the key risk indicators suggest. Mention specific feature contributions.",
-    "risk_factors": [
-        {{
-            "factor_name": "Name of the risk factor",
-            "description": "Detailed explanation of this specific risk signal",
-            "severity": "HIGH/MEDIUM/LOW",
-            "recommendation": "Brief action recommendation"
-        }}
-    ],
-    "recommendation": "Overall recommendation for this transaction (e.g., 'Block and investigate', 'Flag for review', 'Allow with monitoring', 'Safe to process')"
-}}
-
-Give exactly 3-5 risk factors. Be specific and analytical, not generic."""
-
-            response = gemini_model.generate_content(prompt)
-            response_text = response.text.strip()
-
-            # Clean up response - remove markdown code blocks if present
-            if response_text.startswith("```"):
-                lines = response_text.split("\n")
-                lines = [l for l in lines if not l.strip().startswith("```")]
-                response_text = "\n".join(lines)
-
-            gemini_result = json.loads(response_text)
-
-            # Merge model feature data with Gemini analysis
-            return {
-                "summary": gemini_result.get("summary", ""),
-                "detailed_analysis": gemini_result.get("detailed_analysis", ""),
-                "risk_factors": gemini_result.get("risk_factors", []),
-                "recommendation": gemini_result.get("recommendation", ""),
-                "confidence": confidence,
-                "fraud_probability_pct": round(probability * 100, 2),
-                "model_top_features": top_factors,
-                "ai_powered": True
-            }
-
-        except Exception as e:
-            print(f"⚠️ Gemini AI explanation failed: {e}")
-            # Fall through to basic explanation
-
-    # ── Fallback: Basic explanation without Gemini ──
-    high_factors = [f for f in top_factors if f["severity"] == "HIGH"]
-    factor_names = [f["feature"] for f in high_factors[:3]] if high_factors else [top_factors[0]["feature"]] if top_factors else ["Unknown"]
-
-    summary = f"This transaction has a {confidence} fraud probability ({probability*100:.2f}%). "
-    if probability >= 0.01:
-        summary += f"Key contributing features: {', '.join(factor_names)}. "
-        if temporal_info and temporal_info.get("risk_level") in ["HIGH", "ELEVATED"]:
-            summary += f"Temporal analysis also indicates elevated risk."
-    else:
-        summary += "No significant risk factors detected."
-
     return {
-        "summary": summary,
-        "detailed_analysis": "Gemini AI is not configured. Set the GEMINI_API_KEY environment variable to enable intelligent AI-powered explanations. Currently showing basic model feature importance analysis only.",
-        "risk_factors": [
-            {
-                "factor_name": f["feature"],
-                "description": f"Feature {f['feature']} has a contribution score of {f['contribution_score']} ({f['severity']} severity)",
-                "severity": f["severity"],
-                "recommendation": "Review this factor"
-            }
-            for f in top_factors[:5]
-        ],
-        "recommendation": "Configure GEMINI_API_KEY for intelligent recommendations",
         "confidence": confidence,
         "fraud_probability_pct": round(probability * 100, 2),
         "model_top_features": top_factors,
-        "ai_powered": False
+        "needs_gemini": True  # Flag: frontend should call Gemini
     }
 
 
 # ─── Helper: Temporal Pattern Analysis ───
 def analyze_temporal_patterns(time_seconds, amount):
-    """
-    Analyze time-based patterns for fraud risk.
-    Time is in seconds from the first transaction in the dataset (up to ~172800 = 2 days).
-    """
     hour_of_day = int((time_seconds / 3600) % 24)
 
     risk_score = 0.0
     risk_reasons = []
 
-    # 1. Late night / early morning risk (12 AM - 5 AM)
     if 0 <= hour_of_day < 5:
         risk_score += 0.35
         risk_reasons.append({
@@ -224,7 +114,6 @@ def analyze_temporal_patterns(time_seconds, amount):
             "score_impact": 0.0
         })
 
-    # 2. Amount-based temporal risk
     if amount > 2000:
         risk_score += 0.25
         risk_reasons.append({
@@ -247,7 +136,6 @@ def analyze_temporal_patterns(time_seconds, amount):
             "score_impact": 0.20
         })
 
-    # 3. Combination risk
     if amount > 1000 and (hour_of_day < 5 or hour_of_day >= 22):
         risk_score += 0.20
         risk_reasons.append({
@@ -344,13 +232,11 @@ def predict_single():
         threshold = 0.01
         is_fraud = int(prob >= threshold)
 
-        # Temporal analysis
         time_val = float(data.get("Time", 0))
         amount_val = float(data.get("Amount", 0))
         temporal_info = analyze_temporal_patterns(time_val, amount_val)
 
-        # AI Explanation via Gemini
-        explanation = generate_explanation(data, float(prob), temporal_info)
+        explanation = build_explanation_data(data, float(prob), temporal_info)
 
         result = {
             "prediction": "Fraudulent" if is_fraud == 1 else "Legitimate",
@@ -361,7 +247,7 @@ def predict_single():
             "explanation": explanation
         }
 
-        print(f"✅ Single prediction: {result['prediction']} (prob={prob:.4f}, ai_powered={explanation.get('ai_powered', False)})")
+        print(f"✅ Single prediction: {result['prediction']} (prob={prob:.4f})")
         return jsonify(result)
 
     except Exception as e:
@@ -380,7 +266,7 @@ def explain():
         probability = float(data.get("probability", 0))
         temporal_info = data.get("temporal_info", None)
 
-        explanation = generate_explanation(features, probability, temporal_info)
+        explanation = build_explanation_data(features, probability, temporal_info)
         return jsonify(explanation)
 
     except Exception as e:
