@@ -19,6 +19,7 @@ mongoose.connect(process.env.MONGO_URI, { useNewUrlParser: true, useUnifiedTopol
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/predict', require('./routes/predict'));
 app.use('/api/alert', require('./routes/alert'));
+app.use('/api/ai-explain', require('./routes/aiExplain'));
 
 
 const PORT = process.env.PORT || 4000;

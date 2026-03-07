@@ -110,12 +110,15 @@ export default function Register() {
             <input
               type="email"
               name="email"
-              placeholder="example@email.com"
+              placeholder="e.g., john.doe@gmail.com or outlook.com"
               value={formData.email}
               onChange={handleChange}
               className="w-full p-2.5 rounded-lg bg-white/10 border border-white/20 text-white placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-400 transition-all"
               required
             />
+            <p className="mt-1.5 text-[10px] text-gray-500 italic">
+              Supports Gmail, Outlook, Yahoo, and other providers.
+            </p>
           </div>
 
           {/* Password */}

@@ -52,11 +52,11 @@ def get_feature_contributions(features_dict):
     return contributions[:8]
 
 
-# ─── Helper: Build Explanation Data (for Gemini to use on frontend) ───
+# ─── Helper: Build Explanation Data (for NVIDIA NIM to use on frontend) ───
 def build_explanation_data(features_dict, probability, temporal_info=None):
     """
-    Build model-based explanation data. The actual Gemini AI call
-    happens on the frontend (browser) since the server can't reach Google APIs.
+    Build model-based explanation data. The actual NVIDIA NIM AI call
+    happens via the Node.js backend which proxies to NVIDIA's API.
     """
     top_factors = get_feature_contributions(features_dict)
 
@@ -75,7 +75,7 @@ def build_explanation_data(features_dict, probability, temporal_info=None):
         "confidence": confidence,
         "fraud_probability_pct": round(probability * 100, 2),
         "model_top_features": top_factors,
-        "needs_gemini": True  # Flag: frontend should call Gemini
+        "needs_ai": True  # Flag: frontend should call NVIDIA NIM AI via backend
     }
 
 

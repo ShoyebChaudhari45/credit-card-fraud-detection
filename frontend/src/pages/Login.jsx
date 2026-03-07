@@ -19,22 +19,22 @@ export default function Login() {
   const togglePassword = () => setShowPassword(!showPassword);
 
   const handleSubmit = async (e) => {
-  e.preventDefault();
+    e.preventDefault();
 
-  try {
-    const res = await axios.post("http://localhost:4000/api/auth/login", formData);
+    try {
+      const res = await axios.post("http://localhost:4000/api/auth/login", formData);
 
-    // ✅ Save token and user details in localStorage
-    localStorage.setItem("token", res.data.token);
-    localStorage.setItem("user", JSON.stringify(res.data.user));
+      // ✅ Save token and user details in localStorage
+      localStorage.setItem("token", res.data.token);
+      localStorage.setItem("user", JSON.stringify(res.data.user));
 
-    // ✅ Redirect to dashboard
-    navigate("/dashboard");
-  } catch (err) {
-    console.error(err);
-    alert("Invalid email or password. Please try again.");
-  }
-};
+      // ✅ Redirect to dashboard
+      navigate("/dashboard");
+    } catch (err) {
+      console.error(err);
+      alert("Invalid email or password. Please try again.");
+    }
+  };
 
 
   return (
@@ -82,7 +82,7 @@ export default function Login() {
             <input
               type="email"
               name="email"
-              placeholder="Enter your email"
+              placeholder="hello@gmail.com or outlook.com"
               value={formData.email}
               onChange={handleChange}
               className="w-full p-2.5 rounded-lg bg-white/10 border border-white/20 text-white placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400 transition-all"
